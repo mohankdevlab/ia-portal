@@ -55,6 +55,8 @@
     @media (prefers-reduced-motion: reduce) { .lotus, .glow, .oval::after, .spark ellipse, .in, .txt, .who span, .dust i { animation: none !important; } }
     #fail { display: none; z-index: 6; } #fail button { margin-top: 14px; background: #fff; color: #1f4e78; border: 0; border-radius: 10px; padding: 12px 26px; font-size: 16px; font-weight: bold; }
     #fail p { max-width: 340px; line-height: 1.45; }
+    #busy { position: fixed; left: 0; right: 0; bottom: 0; z-index: 4; display: none; padding: 12px 14px calc(env(safe-area-inset-bottom) + 12px); background: #1f4e78; color: #fff; text-align: center; font-size: 15px; line-height: 1.4; box-shadow: 0 -4px 14px rgba(0,0,0,.3); }
+    #busy button, #busy a { display: inline-block; margin: 8px 4px 0; border: 0; border-radius: 8px; padding: 10px 16px; font: bold 14px Arial, sans-serif; background: #fff; color: #1f4e78; text-decoration: none; }
   </style>
 </head>
 <body>
@@ -68,17 +70,31 @@
     <div class="who"><span>Students</span><span>Faculty</span><span>Exam Coordinators</span></div>
     <div class="load"><div class="bar"></div><p id="loadMsg">Loading, please wait...</p></div>
   </div>
-  <div id="fail"><h2>Cannot open the portal</h2><p id="failMsg">Check your internet connection and try again.</p><button type="button" onclick="start()">Try again</button></div>
+  <div id="fail"><h2>Cannot open the portal</h2><p id="failMsg">Check your internet connection and try again.</p><button type="button" onclick="start(true)">Try again</button></div>
+  <div id="busy" role="status"><span id="busyMsg"></span><br><button type="button" onclick="start(true)">Try now</button><button type="button" onclick="calm()">Hide</button><a id="direct" target="_top" rel="noopener">Open in the browser</a></div>
   <script src="config.js"></script>
   <script>
     var frame = document.getElementById("portal"), splash = document.getElementById("splash"), fail = document.getElementById("fail"), timer = null, slow = null;
-    function start() {
+    // When very many people open the portal in the same minute, Google shows an error page instead of the portal. The portal says "ready" when it has opened;
+    // without that word this page tries again by itself, every phone after a different time.
+    var busy = document.getElementById("busy"), wait = null, tick = null, tries = 0, ready = false;
+    function calm() { clearTimeout(wait); clearInterval(tick); busy.style.display = "none"; }
+    function check() {
+      if (ready || document.activeElement === frame) return;      // opened, or somebody is already using the page
+      document.getElementById("direct").href = window.APP_URL; busy.style.display = "block";
+      if (tries >= 8) { document.getElementById("busyMsg").textContent = "The portal did not open. Wait a minute and press Try now."; return; }
+      var left = Math.round(3 + Math.random() * (5 + 3 * tries)), say = function() { document.getElementById("busyMsg").textContent = "Many people are opening the portal. Trying again in " + left + " seconds..."; }; say();
+      tick = setInterval(function() { if (ready || document.activeElement === frame) { calm(); return; } left--; if (left > 0) { say(); return; } calm(); tries++; start(); }, 1000);
+    }
+    window.addEventListener("message", function(e) { if (e.data === "IA_PORTAL_READY" && /^https:\/\/([a-z0-9-]+\.)*(googleusercontent|google)\.com$/i.test(e.origin)) { ready = true; tries = 0; calm(); } });
+    function start(byHand) {
+      calm(); ready = false; if (byHand) tries = 0;
       fail.style.display = "none"; splash.style.opacity = 1; splash.style.display = "flex";
       if (!window.APP_URL || window.APP_URL.indexOf("PASTE_") === 0) { showFail("The app address is not set yet. The administrator must edit config.js."); return; }
       if (!navigator.onLine) { showFail("You are offline. Connect to the internet and try again."); return; }
       clearTimeout(slow); document.getElementById("loadMsg").textContent = "Loading, please wait..."; slow = setTimeout(function() { document.getElementById("loadMsg").textContent = "Taking a little longer than usual..."; }, 10000);
       clearTimeout(timer); timer = setTimeout(function() { showFail("The portal is taking too long to respond. Check your connection and try again."); }, 25000);
-      frame.onload = function() { clearTimeout(timer); clearTimeout(slow); splash.style.opacity = 0; setTimeout(function() { splash.style.display = "none"; }, 400); };
+      frame.onload = function() { clearTimeout(timer); clearTimeout(slow); splash.style.opacity = 0; setTimeout(function() { splash.style.display = "none"; }, 400); wait = setTimeout(check, 6000); };
       frame.src = window.APP_URL + (window.APP_URL.indexOf("?") === -1 ? "?" : "&") + "m=1&t=" + Date.now();
     }
     function showFail(msg) { splash.style.display = "none"; document.getElementById("failMsg").textContent = msg; fail.style.display = "flex"; }
